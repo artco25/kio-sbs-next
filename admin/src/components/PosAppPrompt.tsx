@@ -17,8 +17,8 @@ export function PosAppPrompt({ suite }: { suite: SuiteKey | null }) {
     const { result, message } = await openInApp()
     setBusy(false)
     if (result === 'handed') toast('Sesión enviada a la app del POS. Cambia a su ventana para seguir.')
-    else if (result === 'launched') toast('Abriendo el POS en la app…')
-    else if (result === 'not-found') { if (!silent) toast('No encontramos la app instalada en este equipo. Seguirás en la web.', 'error') }
+    else if (result === 'launched') toast('POS abierto en la app con tu sesión.')
+    else if (result === 'not-found') { if (!silent) toast('No se pudo abrir la app. Ábrela una vez a mano (versión 1.3.0 o superior) para vincularla con la web. Mientras tanto sigues en la web.', 'error') }
     else if (!silent) toast(message || 'No se pudo abrir la app. Seguirás en la web.', 'error')
   }
 

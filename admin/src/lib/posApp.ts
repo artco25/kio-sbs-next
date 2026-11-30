@@ -80,22 +80,20 @@ export async function openInApp(): Promise<{ result: OpenResult; message?: strin
       return { result: 'error', message: (e as Error).message }
     }
   }
-  // App cerrada: se intenta lanzar por el esquema. Si el navegador abre la app, la ventana pierde el foco.
-  return new Promise((resolve) => {
-    let left = false
-    const onBlur = () => { left = true }
-    const onHide = () => { if (document.hidden) left = true }
-    window.addEventListener('blur', onBlur)
-    document.addEventListener('visibilitychange', onHide)
-    const iframe = document.createElement('iframe')
-    iframe.style.display = 'none'
-    iframe.src = `kiosbs://handoff?code=${code}`
-    document.body.appendChild(iframe)
-    setTimeout(() => {
-      window.removeEventListener('blur', onBlur)
-      document.removeEventListener('visibilitychange', onHide)
-      iframe.remove()
-      resolve({ result: left ? 'launched' : 'not-found' })
-    }, 3000)
-  })
+  // App cerrada: se intenta lanzarla por el esquema y se confirma esperando a que su servidor local responda.
+  // (No se usa el foco de la ventana: el diálogo "no hay aplicaciones" del sistema también lo roba.)
+  const iframe = document.createElement('iframe')
+  iframe.style.display = 'none'
+  iframe.src = `kiosbs://handoff?code=${code}`
+  document.body.appendChild(iframe)
+  const deadline = Date.now() + 9000
+  try {
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 800))
+      if (await detectRunningApp()) return { result: 'launched' as const }
+    }
+    return { result: 'not-found' as const }
+  } finally {
+    iframe.remove()
+  }
 }
