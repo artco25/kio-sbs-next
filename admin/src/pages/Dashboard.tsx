@@ -1,8 +1,9 @@
-import { CalendarDays, Download, HandCoins, Package, PiggyBank, Receipt, ShoppingBag, Tag } from 'lucide-react'
+import { CalendarDays, Download, HandCoins, MonitorSmartphone, Package, PiggyBank, Receipt, ShoppingBag, Tag } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AreaTrend, Bars, CHART, Donut, Heatmap, KpiCard, RadarCompare, RankRow } from '../components/charts'
-import { Badge, Button, Card, DataTable, ErrorBox, FilterSelect, NameCell, PageHeader, Spinner, StatusBadge } from '../components/ui'
+import { Badge, Button, Card, DataTable, ErrorBox, FilterSelect, NameCell, PageHeader, Spinner, StatusBadge, useFeedback } from '../components/ui'
+import { openInApp } from '../lib/posApp'
 import { useAuth } from '../lib/auth'
 import { delta, money, monthLabel, qty, relative, toNum } from '../lib/format'
 import { addDays, exportCsv, today } from '../lib/records'
@@ -84,6 +85,28 @@ export default function Dashboard() {
   return <FinanceDashboard />
 }
 
+/** Pasa la sesión a la app POS instalada en este equipo. */
+function OpenAppButton() {
+  const auth = useAuth()
+  const { toast } = useFeedback()
+  const [busy, setBusy] = useState(false)
+  if (!auth.hasSuite('pos')) return null
+  const open = async () => {
+    setBusy(true)
+    const { result, message } = await openInApp()
+    setBusy(false)
+    if (result === 'handed') toast('Sesión enviada a la app del POS. Cambia a su ventana para seguir.')
+    else if (result === 'launched') toast('POS abierto en la app con tu sesión.')
+    else if (result === 'not-found') toast('No se pudo abrir la app. Ábrela una vez a mano (versión 1.3.0 o superior) para vincularla con la web.', 'error')
+    else toast(message || 'No se pudo abrir la app.', 'error')
+  }
+  return (
+    <Button variant="secondary" icon={MonitorSmartphone} loading={busy} onClick={open}>
+      Abrir en la app
+    </Button>
+  )
+}
+
 function FinanceDashboard() {
   const navigate = useNavigate()
   const [range, setRange] = useState<RangeKey>('30')
@@ -133,6 +156,7 @@ function FinanceDashboard() {
         actions={
           <>
             <FilterSelect icon={CalendarDays} value={range} onChange={setRange} options={RANGES} />
+            <OpenAppButton />
             <Button
               icon={Download}
               onClick={() =>
