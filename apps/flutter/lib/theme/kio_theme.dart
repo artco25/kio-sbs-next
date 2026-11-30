@@ -14,7 +14,7 @@ class Kio {
   static const brandLight = Color(0xFFEEF0FF);
 
   // Estados
-  static const info = Color(0xFF0284C7);
+  static const info = Color(0xFF6366F1);
   static const warning = Color(0xFFD97706);
   static const danger = Color(0xFFDC2626);
   static const purple = Color(0xFF7C3AED);

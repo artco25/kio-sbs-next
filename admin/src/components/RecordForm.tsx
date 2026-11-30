@@ -20,7 +20,7 @@ export interface FieldDef {
   skipSave?: boolean
 }
 
-const COLORS = ['#4338CA', '#6366F1', '#0284C7', '#16A34A', '#D97706', '#DC2626', '#DB2777', '#7C3AED', '#1E1B4B']
+const COLORS = ['#4338CA', '#6366F1', '#A5B4FC', '#16A34A', '#D97706', '#DC2626', '#DB2777', '#7C3AED', '#1E1B4B']
 
 /**
  * Modal genérico para crear/editar un registro de cualquier tabla sincronizable.
