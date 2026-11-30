@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -6,14 +9,18 @@ import 'package:provider/provider.dart';
 import 'data/local_db.dart';
 import 'pages/device_setup_page.dart';
 import 'pages/login_page.dart';
+import 'services/handoff.dart';
 import 'services/session.dart';
 import 'services/sync_service.dart';
 import 'services/updater.dart';
 import 'theme/kio_theme.dart';
 import 'ui/shell.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Abierta desde la web (kiosbs://handoff?code=…): si ya hay una instancia, se le pasa el código y esta se cierra.
+  final handoffCode = HandoffService.codeFromArgs(args);
+  if (handoffCode != null && await HandoffService.forwardToRunning(handoffCode)) exit(0);
   await initializeDateFormatting('es');
   // Al primer arranque (instalación) se crea la SQLite local con todas las tablas.
   final db = await LocalDb.open();
@@ -21,6 +28,7 @@ Future<void> main() async {
   await session.load();
   final sync = SyncService(db, session);
   final updater = UpdateService(session);
+  final handoff = HandoffService(session);
 
   runApp(MultiProvider(
     providers: [
@@ -32,6 +40,9 @@ Future<void> main() async {
     child: const KioSbsApp(),
   ));
   updater.start();
+  unawaited(handoff.start());
+  unawaited(handoff.registerScheme());
+  if (handoffCode != null) unawaited(handoff.redeem(handoffCode).catchError((_) {}));
 }
 
 class KioSbsApp extends StatelessWidget {

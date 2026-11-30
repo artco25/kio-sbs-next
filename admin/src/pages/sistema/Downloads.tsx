@@ -1,5 +1,7 @@
 import { Download, Laptop, Monitor, PackageCheck, ShieldCheck } from 'lucide-react'
-import { Badge, Button, Card, IconTile, PageHeader } from '../../components/ui'
+import { useState } from 'react'
+import { Badge, Button, Card, Field, IconTile, PageHeader, Select } from '../../components/ui'
+import { getAppPref, setAppPref, type AppPref } from '../../lib/posApp'
 
 const WINDOWS_URL = import.meta.env.VITE_DOWNLOAD_WINDOWS_URL || ''
 const LINUX_URL = import.meta.env.VITE_DOWNLOAD_LINUX_URL || '/downloads/kio-sbs-pos-linux.tar.gz'
@@ -93,6 +95,21 @@ function PlatformCard({ p }: { p: Platform }) {
   )
 }
 
+function OpenInAppCard() {
+  const [pref, setPref] = useState<AppPref>(() => getAppPref())
+  return (
+    <Card className="mt-6" title="Abrir el punto de venta en la app" subtitle="Al entrar a la suite Punto de venta desde la web, puedes pasar tu sesión a la app instalada. Es opcional y solo se guarda en este navegador.">
+      <Field label="Cuando entre al punto de venta">
+        <Select value={pref} onChange={(e) => { const v = e.target.value as AppPref; setPref(v); setAppPref(v) }}>
+          <option value="ask">Preguntarme</option>
+          <option value="always">Abrir siempre en la app (si está instalada)</option>
+          <option value="never">Trabajar siempre en la web</option>
+        </Select>
+      </Field>
+    </Card>
+  )
+}
+
 export default function Downloads() {
   return (
     <>
@@ -106,6 +123,8 @@ export default function Downloads() {
           <PlatformCard key={p.key} p={p} />
         ))}
       </div>
+
+      <OpenInAppCard />
 
       <Card className="mt-6" title="Después de instalar" subtitle="Recomendaciones para dejar el equipo listo.">
         <div className="grid gap-3 sm:grid-cols-3">

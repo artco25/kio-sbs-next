@@ -3,6 +3,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ROLE_LABEL, useAuth } from '../lib/auth'
 import { Button } from './ui'
+import { PosAppPrompt } from './PosAppPrompt'
 import { getCurrentSuite, setCurrentSuite, suiteOf, SUITES, type SuiteKey } from '../lib/suites'
 import { useGql } from '../lib/useGql'
 import { allowedModules, MODULES } from '../modules'
@@ -366,6 +367,7 @@ function UserMenu() {
 
 export function Layout() {
   const { me, impersonating, returnToPlatform } = useAuth()
+  const posSuite = useSuite()
   const [drawer, setDrawer] = useState(false)
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -442,6 +444,7 @@ export function Layout() {
             >
               <Outlet />
             </Suspense>
+            <PosAppPrompt suite={posSuite} />
           </div>
         </main>
       </div>

@@ -7,7 +7,7 @@ import '../data/local_db.dart';
 import '../data/tables.g.dart';
 import 'graphql.dart';
 
-const kAppVersion = '1.2.3';
+const kAppVersion = '1.3.0';
 
 /// URLs por defecto: se pueden fijar al compilar
 ///   flutter build windows --dart-define=KIO_API_URL=https://kio-sbs-api.`cuenta`.workers.dev \
@@ -235,7 +235,19 @@ class Session extends ChangeNotifier {
       'mutation(\$e:String!,\$p:String!,\$d:String){ login(email:\$e,password:\$p,deviceId:\$d){ token expiresAt me { $kMeQuery } } }',
       {'e': email.trim(), 'p': password, 'd': deviceId},
     );
-    final rawLogin = data['login'];
+    return _acceptLogin(data['login']);
+  }
+
+  /// Traspaso desde la web: canjea el código de un solo uso por una sesión propia de este equipo.
+  Future<bool> loginWithHandoff(String code) async {
+    final data = await GraphQLClient(apiUrl, deviceId: deviceId).run(
+      'mutation(\$c:String!,\$d:String){ redeemHandoff(code:\$c,deviceId:\$d){ token expiresAt me { $kMeQuery } } }',
+      {'c': code, 'd': deviceId},
+    );
+    return _acceptLogin(data['redeemHandoff']);
+  }
+
+  Future<bool> _acceptLogin(Object? rawLogin) async {
     if (rawLogin is! Map<String, dynamic>) throw GqlException('Respuesta de login inválida');
     final rawMe = rawLogin['me'];
     if (rawMe is! Map<String, dynamic>) throw GqlException('Respuesta de login inválida');
