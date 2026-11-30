@@ -1,4 +1,4 @@
-import { Download, Eye, Globe, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
+import { Download, Globe, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { KpiCard } from '../../components/charts'
 import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Field, FilterSelect, Modal, PageHeader, Select, Textarea, Toolbar, useFeedback, type Column, type Tone } from '../../components/ui'
@@ -18,13 +18,14 @@ type Visitor = {
   referrer: string | null; utmSource: string | null; utmMedium: string | null; utmCampaign: string | null
   interests: Interests | null; demo: number; wa: number
   name: string | null; company: string | null; email: string | null; phone: string | null; message: string | null; service: string | null; leadAt: string | null
+  optIn: boolean; topic: string | null
   status: string; notes: string | null
   events?: { at: string; type: string; key: string | null; path: string | null }[]
 }
 type Count = { key: string; count: number }
-type Stats = { total: number; leads: number; active7: number; countries: Count[]; modules: Count[]; venues: Count[] }
+type Stats = { total: number; leads: number; optIn: number; active7: number; countries: Count[]; modules: Count[]; venues: Count[] }
 
-const FIELDS = `id firstSeenAt lastSeenAt visits country region city lang timezone device referrer utmSource utmMedium utmCampaign interests demo wa name company email phone message service leadAt status notes`
+const FIELDS = `id firstSeenAt lastSeenAt visits country region city lang timezone device referrer utmSource utmMedium utmCampaign interests demo wa name company email phone message service leadAt optIn topic status notes`
 const MODULE: Record<string, string> = { kio: 'KIO SBS', sedna: 'Sedna', auto: 'Automatización', integ: 'Integraciones', shop: 'E-commerce', data: 'Datos e IA', custom: 'A la medida' }
 const VENUE: Record<string, string> = { bodega: 'Bodega y WMS', tienda: 'Tienda e inventario', salon: 'Salón de belleza', restaurante: 'Restaurante', ferreteria: 'Ferretería', veterinaria: 'Clínica veterinaria', comida: 'Puesto de comida' }
 const STATUS: Record<string, [string, Tone]> = {
@@ -50,9 +51,9 @@ function proposalText(v: Visitor) {
 }
 
 function csv(rows: Visitor[]) {
-  const cols = ['Nombre', 'Empresa', 'Correo', 'Teléfono', 'País', 'Ciudad', 'Estado', 'Intereses', 'Visitas', 'Demo', 'WhatsApp', 'Primera visita', 'Última visita', 'Origen', 'Mensaje']
+  const cols = ['Nombre', 'Empresa', 'Correo', 'Teléfono', 'Acepta campañas', 'Tipo de negocio', 'País', 'Ciudad', 'Estado', 'Intereses', 'Visitas', 'Demo', 'WhatsApp', 'Primera visita', 'Última visita', 'Origen', 'Mensaje']
   const esc = (x: unknown) => `"${String(x ?? '').replace(/"/g, '""')}"`
-  const lines = rows.map((v) => [v.name, v.company, v.email, v.phone, countryName(v.country), v.city, STATUS[v.status]?.[0] ?? v.status, interestLabels(v).join(' | '), v.visits, v.demo, v.wa, v.firstSeenAt, v.lastSeenAt, v.utmSource ?? v.referrer, v.message].map(esc).join(','))
+  const lines = rows.map((v) => [v.name, v.company, v.email, v.phone, v.optIn ? 'Sí' : 'No', v.topic, countryName(v.country), v.city, STATUS[v.status]?.[0] ?? v.status, interestLabels(v).join(' | '), v.visits, v.demo, v.wa, v.firstSeenAt, v.lastSeenAt, v.utmSource ?? v.referrer, v.message].map(esc).join(','))
   const blob = new Blob(['﻿' + [cols.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -108,11 +109,12 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
       {v && (
         <div className="space-y-5 text-sm">
           <div className="grid gap-3 sm:grid-cols-2">
-            <div><div className="text-muted">Contacto</div><div className="font-medium">{[v.company, v.email, v.phone].filter(Boolean).join(' · ') || 'Sin datos de contacto (no puede recibir propuestas)'}</div></div>
+            <div><div className="text-muted">Contacto {v.optIn ? '· acepta campañas' : '· sin permiso de campañas (solo responder su solicitud)'}</div><div className="font-medium">{[v.company, v.email, v.phone].filter(Boolean).join(' · ') || 'Sin datos de contacto (no puede recibir propuestas)'}</div></div>
             <div><div className="text-muted">Actividad</div><div className="font-medium">{v.visits} visita(s) · demo {v.demo} · WhatsApp {v.wa} · última {relative(v.lastSeenAt)}</div></div>
             <div><div className="text-muted">Origen</div><div className="font-medium">{[v.utmSource, v.utmMedium, v.utmCampaign].filter(Boolean).join(' / ') || v.referrer || 'Directo'} · {v.device ?? '—'} · {v.lang ?? '—'}</div></div>
             <div><div className="text-muted">Primera visita</div><div className="font-medium">{dateTime(v.firstSeenAt)}</div></div>
           </div>
+          {v.topic && <div className="text-muted">Negocio: <b>{v.topic}</b></div>}
           {v.message && <div className="rounded-lg bg-brand-soft p-3"><div className="text-muted">Mensaje{v.service ? ` · ${v.service}` : ''}</div>{v.message}</div>}
           <div>
             <div className="mb-1.5 text-muted">Intereses</div>
@@ -159,8 +161,8 @@ export default function WebLeads() {
   const [status, setStatus] = useState('')
   const [contact, setContact] = useState('')
   const [open, setOpen] = useState<string | null>(null)
-  const stats = useGql<{ webStats: Stats }>(`{ webStats { total leads active7 countries { key count } modules { key count } venues { key count } } }`)
-  const list = useGql<{ webVisitors: Visitor[] }>(`query($c:String,$s:String,$o:Boolean){ webVisitors(country:$c,status:$s,onlyContact:$o,limit:300){ ${FIELDS} } }`, { c: country || null, s: status || null, o: contact === 'yes' ? true : null })
+  const stats = useGql<{ webStats: Stats }>(`{ webStats { total leads optIn active7 countries { key count } modules { key count } venues { key count } } }`)
+  const list = useGql<{ webVisitors: Visitor[] }>(`query($c:String,$s:String,$o:Boolean,$p:Boolean){ webVisitors(country:$c,status:$s,onlyContact:$o,onlyOptIn:$p,limit:300){ ${FIELDS} } }`, { c: country || null, s: status || null, o: contact === 'yes' ? true : null, p: contact === 'optin' ? true : null })
   const rows = list.data?.webVisitors ?? []
   const st = stats.data?.webStats
 
@@ -170,7 +172,7 @@ export default function WebLeads() {
     { key: 'interest', header: 'Le interesa', hideSm: true, render: (v) => <div className="flex flex-wrap gap-1">{interestLabels(v).slice(0, 3).map((l) => <Badge key={l} tone="brand">{l}</Badge>)}</div> },
     { key: 'visits', header: 'Visitas', align: 'right', hideSm: true, render: (v) => qty(v.visits) },
     { key: 'last', header: 'Última', hideSm: true, render: (v) => relative(v.lastSeenAt) },
-    { key: 'status', header: 'Estado', render: (v) => <Badge tone={STATUS[v.status]?.[1] ?? 'neutral'}>{STATUS[v.status]?.[0] ?? v.status}</Badge> },
+    { key: 'status', header: 'Estado', render: (v) => <span className="flex gap-1">{v.optIn && <Badge tone="success">Campañas</Badge>}<Badge tone={STATUS[v.status]?.[1] ?? 'neutral'}>{STATUS[v.status]?.[0] ?? v.status}</Badge></span> },
   ], [])
 
   return (
@@ -179,7 +181,7 @@ export default function WebLeads() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard icon={Users} label="Visitantes con consentimiento" value={qty(st?.total ?? 0)} />
         <KpiCard icon={UserRoundCheck} label="Con datos de contacto" value={qty(st?.leads ?? 0)} tone="success" hint="Pueden recibir propuesta" />
-        <KpiCard icon={Eye} label="Activos en 7 días" value={qty(st?.active7 ?? 0)} tone="info" />
+        <KpiCard icon={Mail} label="Aceptan campañas" value={qty(st?.optIn ?? 0)} tone="info" hint="Único grupo al que se le envían campañas" />
         <KpiCard icon={Globe} label="Países" value={qty(st?.countries.filter((c) => c.key !== '??').length ?? 0)} tone="warning" />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
@@ -190,7 +192,7 @@ export default function WebLeads() {
       <Toolbar>
         <FilterSelect value={country} onChange={setCountry} icon={Globe} options={[{ value: '', label: 'Todos los países' }, ...(st?.countries ?? []).filter((c) => c.key !== '??').map((c) => ({ value: c.key, label: countryName(c.key) }))]} />
         <FilterSelect value={status} onChange={setStatus} options={[{ value: '', label: 'Todos los estados' }, ...Object.entries(STATUS).map(([k, [l]]) => ({ value: k, label: l }))]} />
-        <FilterSelect value={contact} onChange={setContact} options={[{ value: '', label: 'Todos' }, { value: 'yes', label: 'Solo con contacto' }]} />
+        <FilterSelect value={contact} onChange={setContact} options={[{ value: '', label: 'Todos' }, { value: 'yes', label: 'Solo con contacto' }, { value: 'optin', label: 'Aceptan campañas' }]} />
       </Toolbar>
       {list.error && <ErrorBox error={list.error} />}
       <DataTable columns={columns} rows={rows} loading={list.loading} onRowClick={(v) => setOpen(v.id)} empty={<EmptyState icon={Globe} title="Aún no hay prospectos" message="Aparecerán cuando alguien acepte las cookies en artixco.tech o deje sus datos en el formulario." />} />
