@@ -95,7 +95,13 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
   async function markSent(kind: 'wa' | 'mail') {
     if (!v) return
     if (kind === 'wa' && v.phone) window.open(`https://wa.me/${v.phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
-    if (kind === 'mail' && v.email) window.location.href = `mailto:${v.email}?subject=${encodeURIComponent('Propuesta ARTIX')}&body=${encodeURIComponent(text)}`
+    if (kind === 'mail' && v.email) {
+      try {
+        await gql(`mutation($id:ID!,$b:String!){ sendWebProposal(id:$id,subject:"Propuesta ARTIX",body:$b) }`, { id, b: text })
+        toast('Propuesta enviada por correo'); onChanged(); void reload()
+      } catch (e) { toast((e as Error).message, 'error') }
+      return
+    }
     if (v.status === 'visitor' || v.status === 'lead' || v.status === 'contacted') await save({ status: 'proposal' })
   }
   async function remove() {
@@ -144,7 +150,7 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
             <div className="mb-1.5 text-muted">Línea de tiempo</div>
             <ul className="max-h-48 space-y-1 overflow-auto pr-1">
               {(v.events ?? []).map((e, i) => (
-                <li key={i} className="flex gap-3"><span className="w-32 shrink-0 text-muted tabular-nums">{dateTime(e.at)}</span><span>{{ page: 'Vio', module: 'Tocó módulo', venue: 'Eligió negocio', demo: 'Abrió el demo', wa: 'Abrió WhatsApp', lead: 'Dejó sus datos' }[e.type] ?? e.type} {e.type === 'module' ? MODULE[e.key ?? ''] ?? e.key : e.type === 'venue' ? VENUE[e.key ?? ''] ?? e.key : (e.path ?? e.key ?? '')}</span></li>
+                <li key={i} className="flex gap-3"><span className="w-32 shrink-0 text-muted tabular-nums">{dateTime(e.at)}</span><span>{{ page: 'Vio', module: 'Tocó módulo', venue: 'Eligió negocio', demo: 'Abrió el demo', wa: 'Abrió WhatsApp', lead: 'Dejó sus datos', proposal: 'Se le envió la propuesta por' }[e.type] ?? e.type} {e.type === 'module' ? MODULE[e.key ?? ''] ?? e.key : e.type === 'venue' ? VENUE[e.key ?? ''] ?? e.key : (e.path ?? e.key ?? '')}</span></li>
               ))}
             </ul>
           </div>
