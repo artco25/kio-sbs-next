@@ -1,6 +1,7 @@
-import { Download, Eye, Flame, Globe, MousePointerClick, Sparkles, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Download, Eye, Flame, Globe, Maximize2, MapPin, MousePointerClick, Radio, Sparkles, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { KpiCard } from '../../components/charts'
+import { WorldMap, type MapPoint } from '../../components/WorldMap'
 import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Field, FilterSelect, Modal, PageHeader, Select, Textarea, Toolbar, useFeedback, type Column, type Tone } from '../../components/ui'
 import { useAuth } from '../../lib/auth'
 import { dateTime, qty, relative } from '../../lib/format'
@@ -28,6 +29,9 @@ type Visitor = {
 type PlanItem = { key: string; label: string; why: string; period: string; price: number | null; currency: string }
 type DraftItem = PlanItem & { on: boolean; amount: string }
 type Count = { key: string; count: number }
+type LiveHit = { at: string; kind: string; path: string | null; country: string | null; city: string | null; lat: number; lon: number }
+type Live = { visits: number; views: number; leads: number; hits: LiveHit[]; perMinute: Count[]; cities: Count[]; paths: Count[] }
+type CityStat = { city: string; country: string | null; lat: number | null; lon: number | null; count: number }
 type Traffic = { views: number; landings: number; leads: number; daily: { day: string; views: number; landings: number }[]; paths: Count[]; landingPaths: Count[]; countries: Count[]; sources: Count[]; devices: Count[]; events: Count[] }
 type Stats = { total: number; leads: number; optIn: number; hot: number; sources: Count[]; active7: number; countries: Count[]; modules: Count[]; venues: Count[] }
 
@@ -92,6 +96,73 @@ function csv(rows: Visitor[]) {
   a.download = `prospectos-web-${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(a.href)
+}
+
+function RegionSwitch({ region, setRegion }: { region: 'americas' | 'world'; setRegion: (r: 'americas' | 'world') => void }) {
+  return (
+    <div className="inline-flex rounded-lg border border-line p-0.5 text-sm">
+      {([['americas', 'Américas'], ['world', 'Mundo']] as const).map(([k, l]) => (
+        <button key={k} type="button" onClick={() => setRegion(k)} className={`rounded-md px-3 py-1 ${region === k ? 'bg-brand text-white' : 'text-muted'}`}>{l}</button>
+      ))}
+    </div>
+  )
+}
+
+/** Monitor en tiempo real: cada visita es un pulso en el mapa (verde = dejó sus datos). Se actualiza solo. */
+function LivePanel({ live, region, setRegion, loading }: { live: Live | null; region: 'americas' | 'world'; setRegion: (r: 'americas' | 'world') => void; loading: boolean }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === box.current)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
+  const now = Date.now()
+  const points = useMemo<MapPoint[]>(
+    () => (live?.hits ?? []).filter((h) => h.kind !== 'view').map((h, i) => ({
+      id: `${h.at}-${i}`, lat: h.lat, lon: h.lon, kind: h.kind === 'lead' ? 'lead' : 'visit', ageMin: (now - Date.parse(h.at)) / 60000,
+      label: `${h.city ?? 'Ubicación aproximada'}${h.country ? `, ${countryName(h.country)}` : ''} · ${h.kind === 'lead' ? 'dejó sus datos' : 'visita'} · ${relative(h.at)}${h.path ? ` · ${h.path}` : ''}`,
+    })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [live],
+  )
+  const bars = useMemo(() => {
+    const m = new Map((live?.perMinute ?? []).map((x) => [x.key, x.count]))
+    const t = Date.now()
+    return Array.from({ length: 30 }, (_, i) => { const k = new Date(t - (29 - i) * 60000).toISOString().slice(0, 16); return { k, n: m.get(k) ?? 0 } })
+  }, [live])
+  const maxBar = Math.max(1, ...bars.map((b) => b.n))
+  return (
+    <div ref={box} className={`rounded-xl bg-brand-950 p-4 text-white ${full ? 'flex h-screen flex-col overflow-auto' : ''}`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2"><span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" /></span><b>En vivo</b><span className="text-sm text-white/60">últimos 30 minutos{loading ? '' : ' · se actualiza solo'}</span></div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-md bg-white/10 px-2.5 py-1"><b>{live?.visits ?? 0}</b> visitas</span>
+          <span className="rounded-md bg-white/10 px-2.5 py-1"><b>{live?.views ?? 0}</b> páginas vistas</span>
+          <span className="rounded-md bg-emerald-400/20 px-2.5 py-1 text-emerald-300"><b>{live?.leads ?? 0}</b> dejaron datos</span>
+          <RegionSwitch region={region} setRegion={setRegion} />
+          <button type="button" onClick={() => (full ? void document.exitFullscreen() : void box.current?.requestFullscreen?.())} className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1 hover:bg-white/10"><Maximize2 size={14} />{full ? 'Salir' : 'Pantalla completa'}</button>
+        </div>
+      </div>
+      <WorldMap points={points} region={region} />
+      {!points.length && <p className="mt-2 text-center text-sm text-white/60">Sin visitas en los últimos 30 minutos. Cuando alguien entre al sitio aparece aquí con un pulso.</p>}
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+        <div className="rounded-lg bg-white/5 p-3">
+          <div className="mb-2 text-sm text-white/70">Páginas vistas por minuto</div>
+          <div className="flex h-16 items-end gap-0.5">{bars.map((b) => <div key={b.k} title={`${b.k.slice(11)} UTC · ${b.n}`} className="flex-1 rounded-t bg-sky-300/80" style={{ height: `${Math.max(b.n ? 8 : 2, (b.n / maxBar) * 100)}%` }} />)}</div>
+          <div className="mt-1 flex justify-between text-xs text-white/50"><span>hace 30 min</span><span>ahora</span></div>
+        </div>
+        <div className="rounded-lg bg-white/5 p-3">
+          <div className="mb-2 text-sm text-white/70">Ciudades ahora</div>
+          {live?.cities.length ? <ul className="space-y-1 text-sm">{live.cities.map((c) => <li key={c.key} className="flex justify-between gap-2"><span className="truncate">{flag(c.key.split(', ').pop() ?? null)} {c.key.split(', ')[0]}</span><b>{c.count}</b></li>)}</ul> : <p className="text-sm text-white/50">Aún nadie.</p>}
+        </div>
+        <div className="rounded-lg bg-white/5 p-3">
+          <div className="mb-2 text-sm text-white/70">Páginas ahora</div>
+          {live?.paths.length ? <ul className="space-y-1 text-sm">{live.paths.map((c) => <li key={c.key} className="flex justify-between gap-2"><span className="truncate">{c.key}</span><b>{c.count}</b></li>)}</ul> : <p className="text-sm text-white/50">Aún nadie.</p>}
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function DailyBars({ rows }: { rows: Traffic['daily'] }) {
@@ -294,11 +365,25 @@ export default function WebLeads() {
   const [contact, setContact] = useState('')
   const [view, setView] = useState('')
   const [days, setDays] = useState('30')
+  const [mode, setMode] = useState<'panel' | 'live'>('panel')
+  const [region, setRegion] = useState<'americas' | 'world'>('americas')
   const [open, setOpen] = useState<string | null>(null)
   const stats = useGql<{ webStats: Stats }>(`{ webStats { total leads optIn hot sources { key count } active7 countries { key count } modules { key count } venues { key count } } }`)
   const list = useGql<{ webVisitors: Visitor[] }>(`query($c:String,$s:String,$o:Boolean,$p:Boolean,$m:Int,$r:String){ webVisitors(country:$c,status:$s,onlyContact:$o,onlyOptIn:$p,minScore:$m,sort:$r,limit:300){ ${FIELDS} } }`, { c: country || null, s: status || null, o: contact === 'yes' ? true : null, p: contact === 'optin' ? true : null, m: view === 'hot' ? 60 : view === 'warm' ? 30 : null, r: view ? 'score' : null })
   const traffic = useGql<{ webTraffic: Traffic }>(`query($d:Int){ webTraffic(days:$d){ views landings leads daily { day views landings } paths { key count } landingPaths { key count } countries { key count } sources { key count } devices { key count } events { key count } } }`, { d: Number(days) })
   const tr = traffic.data?.webTraffic
+  const live = useGql<{ webLive: Live }>(`query($m:Int){ webLive(minutes:$m){ visits views leads hits { at kind path country city lat lon } perMinute { key count } cities { key count } paths { key count } } }`, { m: 30 }, { skip: mode !== 'live' })
+  const cities = useGql<{ webCities: CityStat[] }>(`query($d:Int){ webCities(days:$d){ city country lat lon count } }`, { d: Number(days) }, { skip: mode !== 'panel' })
+  const reloadLive = live.reload
+  useEffect(() => {
+    if (mode !== 'live') return undefined
+    const t = window.setInterval(() => void reloadLive(), 8000)
+    return () => window.clearInterval(t)
+  }, [mode, reloadLive])
+  const cityPoints = useMemo<MapPoint[]>(
+    () => (cities.data?.webCities ?? []).filter((c) => c.lat != null && c.lon != null).map((c) => ({ id: `${c.city}-${c.country}`, lat: c.lat as number, lon: c.lon as number, kind: 'city' as const, weight: c.count, label: `${c.city}${c.country ? `, ${countryName(c.country)}` : ''} · ${c.count} ${c.count === 1 ? 'visita' : 'visitas'}` })),
+    [cities.data],
+  )
   const rows = list.data?.webVisitors ?? []
   const st = stats.data?.webStats
 
@@ -318,8 +403,16 @@ export default function WebLeads() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="text-lg font-semibold">Panorama de visitas</h2><p className="text-sm text-muted">Todas las visitas al sitio, acepten o no las cookies. Solo contadores anónimos: sin cookies, sin IP y sin identificar a nadie.</p></div>
-          <FilterSelect value={days} onChange={setDays} options={[{ value: '7', label: 'Últimos 7 días' }, { value: '30', label: 'Últimos 30 días' }, { value: '90', label: 'Últimos 90 días' }]} />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-line p-0.5 text-sm">
+              <button type="button" onClick={() => setMode('panel')} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${mode === 'panel' ? 'bg-brand text-white' : 'text-muted'}`}><Eye size={14} />Panel</button>
+              <button type="button" onClick={() => setMode('live')} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${mode === 'live' ? 'bg-brand text-white' : 'text-muted'}`}><Radio size={14} />Mapa en vivo</button>
+            </div>
+            {mode === 'panel' && <FilterSelect value={days} onChange={setDays} options={[{ value: '7', label: 'Últimos 7 días' }, { value: '30', label: 'Últimos 30 días' }, { value: '90', label: 'Últimos 90 días' }]} />}
+          </div>
         </div>
+        {mode === 'live' && (<>{live.error && <ErrorBox error={live.error} />}<LivePanel live={live.data?.webLive ?? null} region={region} setRegion={setRegion} loading={live.loading && !live.data} /></>)}
+        {mode === 'panel' && (<>
         {traffic.error && <ErrorBox error={traffic.error} />}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <KpiCard icon={Eye} label="Visitas al sitio" value={qty(tr?.landings ?? 0)} hint="Entradas al sitio" />
@@ -338,6 +431,14 @@ export default function WebLeads() {
           <Card title="Dispositivo"><Bars items={tr?.devices ?? []} labels={DEVICE} /></Card>
           <Card title="Qué hacen"><Bars items={tr?.events ?? []} labels={eventLabel} /></Card>
         </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <div className="lg:col-span-2"><Card title="Mapa de visitas por ciudad">
+            <div className="mb-2 flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5 text-sm text-muted"><MapPin size={14} />Cada círculo es una ciudad; más grande = más visitas</span><RegionSwitch region={region} setRegion={setRegion} /></div>
+            <WorldMap points={cityPoints} region={region} pulse={false} />
+          </Card></div>
+          <Card title="Ciudades"><Bars items={(cities.data?.webCities ?? []).slice(0, 12).map((c) => ({ key: `${c.city}${c.country ? `, ${c.country}` : ''}`, count: c.count }))} labels={(k) => { const [n, cc] = k.split(', '); return `${flag(cc ?? null)} ${n}` }} /></Card>
+        </div>
+        </>)}
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard icon={Users} label="Visitantes con consentimiento" value={qty(st?.total ?? 0)} />

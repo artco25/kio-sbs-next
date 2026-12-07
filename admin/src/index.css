@@ -69,3 +69,17 @@
     scrollbar-color: var(--color-brand-100) transparent;
   }
 }
+
+/* Mapa de visitas en vivo: el pulso de cada visita */
+@keyframes web-pulse {
+  0% { transform: scale(0.35); opacity: 0.9; }
+  100% { transform: scale(3.6); opacity: 0; }
+}
+.web-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: web-pulse 2.4s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .web-pulse { animation: none; opacity: 0.35; }
+}
