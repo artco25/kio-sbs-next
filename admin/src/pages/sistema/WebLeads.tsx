@@ -1,6 +1,6 @@
-import { Download, Eye, Flame, Globe, Maximize2, MapPin, MousePointerClick, Radio, Sparkles, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
+import { BarChart3, Download, Globe, Maximize2, MapPin, Radio, Sparkles, Mail, MessageCircle, Trash2 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { KpiCard } from '../../components/charts'
 import { WorldMap, type MapPoint } from '../../components/WorldMap'
 import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Field, FilterSelect, Modal, PageHeader, Select, Textarea, Toolbar, useFeedback, type Column, type Tone } from '../../components/ui'
 import { useAuth } from '../../lib/auth'
@@ -98,12 +98,48 @@ function csv(rows: Visitor[]) {
   URL.revokeObjectURL(a.href)
 }
 
-function RegionSwitch({ region, setRegion }: { region: 'americas' | 'world'; setRegion: (r: 'americas' | 'world') => void }) {
+function Segmented<T extends string>({ value, onChange, options, dark }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[]; dark?: boolean }) {
   return (
-    <div className="inline-flex rounded-lg border border-line p-0.5 text-sm">
-      {([['americas', 'Américas'], ['world', 'Mundo']] as const).map(([k, l]) => (
-        <button key={k} type="button" onClick={() => setRegion(k)} className={`rounded-md px-3 py-1 ${region === k ? 'bg-brand text-white' : 'text-muted'}`}>{l}</button>
+    <div className={`inline-flex rounded-lg p-0.5 text-sm ${dark ? 'bg-white/10' : 'border border-line'}`}>
+      {options.map((o) => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)} className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 ${value === o.value ? (dark ? 'bg-white text-brand-950' : 'bg-brand-600 text-white') : dark ? 'text-white/70' : 'text-muted'}`}>
+          {o.icon && <o.icon size={13} />}{o.label}
+        </button>
       ))}
+    </div>
+  )
+}
+
+const REGIONS = [{ value: 'americas', label: 'Américas' }, { value: 'world', label: 'Mundo' }] as { value: 'americas' | 'world'; label: string }[]
+
+/** Una sola franja con las cifras clave (en vez de una tarjeta por cada cifra). */
+function StatStrip({ items }: { items: { label: string; value: string; hint?: string }[] }) {
+  return (
+    <div className="card grid grid-cols-2 divide-x divide-line sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]">
+      {items.map((i) => (
+        <div key={i.label} className="px-4 py-3">
+          <div className="text-xs text-muted">{i.label}</div>
+          <div className="text-xl font-bold tabular-nums text-ink">{i.value}</div>
+          {i.hint && <div className="truncate text-[11px] text-muted">{i.hint}</div>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Varias listas en un solo bloque con pestañas (en vez de una tarjeta por lista). */
+function TabbedBars({ tabs }: { tabs: { key: string; label: string; items: Count[]; labels?: Record<string, string> | ((k: string) => string) }[] }) {
+  const [k, setK] = useState(tabs[0]?.key)
+  const active = tabs.find((t) => t.key === k) ?? tabs[0]
+  if (!active) return null
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        {tabs.map((t) => (
+          <button key={t.key} type="button" onClick={() => setK(t.key)} className={`rounded-full px-2.5 py-1 text-xs font-medium ${t.key === active.key ? 'bg-brand-600 text-white' : 'bg-brand-100 text-brand-800'}`}>{t.label}</button>
+        ))}
+      </div>
+      <Bars items={active.items.slice(0, 8)} labels={active.labels} />
     </div>
   )
 }
@@ -117,15 +153,13 @@ function LivePanel({ live, region, setRegion, loading }: { live: Live | null; re
     document.addEventListener('fullscreenchange', on)
     return () => document.removeEventListener('fullscreenchange', on)
   }, [])
-  const now = Date.now()
-  const points = useMemo<MapPoint[]>(
-    () => (live?.hits ?? []).filter((h) => h.kind !== 'view').map((h, i) => ({
+  const points = useMemo<MapPoint[]>(() => {
+    const now = Date.now()
+    return (live?.hits ?? []).filter((h) => h.kind !== 'view').map((h, i) => ({
       id: `${h.at}-${i}`, lat: h.lat, lon: h.lon, kind: h.kind === 'lead' ? 'lead' : 'visit', ageMin: (now - Date.parse(h.at)) / 60000,
       label: `${h.city ?? 'Ubicación aproximada'}${h.country ? `, ${countryName(h.country)}` : ''} · ${h.kind === 'lead' ? 'dejó sus datos' : 'visita'} · ${relative(h.at)}${h.path ? ` · ${h.path}` : ''}`,
-    })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [live],
-  )
+    }))
+  }, [live])
   const bars = useMemo(() => {
     const m = new Map((live?.perMinute ?? []).map((x) => [x.key, x.count]))
     const t = Date.now()
@@ -133,32 +167,37 @@ function LivePanel({ live, region, setRegion, loading }: { live: Live | null; re
   }, [live])
   const maxBar = Math.max(1, ...bars.map((b) => b.n))
   return (
-    <div ref={box} className={`rounded-xl bg-brand-950 p-4 text-white ${full ? 'flex h-screen flex-col overflow-auto' : ''}`}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2"><span className="relative flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400" /></span><b>En vivo</b><span className="text-sm text-white/60">últimos 30 minutos{loading ? '' : ' · se actualiza solo'}</span></div>
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-md bg-white/10 px-2.5 py-1"><b>{live?.visits ?? 0}</b> visitas</span>
-          <span className="rounded-md bg-white/10 px-2.5 py-1"><b>{live?.views ?? 0}</b> páginas vistas</span>
-          <span className="rounded-md bg-emerald-400/20 px-2.5 py-1 text-emerald-300"><b>{live?.leads ?? 0}</b> dejaron datos</span>
-          <RegionSwitch region={region} setRegion={setRegion} />
-          <button type="button" onClick={() => (full ? void document.exitFullscreen() : void box.current?.requestFullscreen?.())} className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-3 py-1 hover:bg-white/10"><Maximize2 size={14} />{full ? 'Salir' : 'Pantalla completa'}</button>
+    <div ref={box} className={`rounded-xl bg-brand-950 p-3 text-white ${full ? 'flex h-screen flex-col overflow-auto p-5' : ''}`}>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" /></span><b>En vivo</b><span className="text-white/60">últimos 30 min{loading ? '' : ' · se actualiza solo'}</span></div>
+        <div className="flex items-center gap-2">
+          <Segmented dark value={region} onChange={setRegion} options={REGIONS} />
+          <button type="button" title={full ? 'Salir de pantalla completa' : 'Pantalla completa'} onClick={() => (full ? void document.exitFullscreen() : void box.current?.requestFullscreen?.())} className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20"><Maximize2 size={15} /></button>
         </div>
       </div>
-      <WorldMap points={points} region={region} />
-      {!points.length && <p className="mt-2 text-center text-sm text-white/60">Sin visitas en los últimos 30 minutos. Cuando alguien entre al sitio aparece aquí con un pulso.</p>}
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
-        <div className="rounded-lg bg-white/5 p-3">
-          <div className="mb-2 text-sm text-white/70">Páginas vistas por minuto</div>
-          <div className="flex h-16 items-end gap-0.5">{bars.map((b) => <div key={b.k} title={`${b.k.slice(11)} UTC · ${b.n}`} className="flex-1 rounded-t bg-sky-300/80" style={{ height: `${Math.max(b.n ? 8 : 2, (b.n / maxBar) * 100)}%` }} />)}</div>
-          <div className="mt-1 flex justify-between text-xs text-white/50"><span>hace 30 min</span><span>ahora</span></div>
+      <div className={`grid gap-3 ${full ? 'flex-1' : ''} lg:grid-cols-[minmax(0,1fr)_250px]`}>
+        <div className="min-w-0">
+          <WorldMap points={points} region={region} maxHeight={full ? 680 : 330} />
+          {!points.length && <p className="mt-1.5 text-center text-xs text-white/60">Sin visitas en los últimos 30 minutos. Cuando alguien entre al sitio aparece aquí con un pulso.</p>}
         </div>
-        <div className="rounded-lg bg-white/5 p-3">
-          <div className="mb-2 text-sm text-white/70">Ciudades ahora</div>
-          {live?.cities.length ? <ul className="space-y-1 text-sm">{live.cities.map((c) => <li key={c.key} className="flex justify-between gap-2"><span className="truncate">{flag(c.key.split(', ').pop() ?? null)} {c.key.split(', ')[0]}</span><b>{c.count}</b></li>)}</ul> : <p className="text-sm text-white/50">Aún nadie.</p>}
-        </div>
-        <div className="rounded-lg bg-white/5 p-3">
-          <div className="mb-2 text-sm text-white/70">Páginas ahora</div>
-          {live?.paths.length ? <ul className="space-y-1 text-sm">{live.paths.map((c) => <li key={c.key} className="flex justify-between gap-2"><span className="truncate">{c.key}</span><b>{c.count}</b></li>)}</ul> : <p className="text-sm text-white/50">Aún nadie.</p>}
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg bg-white/10 py-1.5"><div className="text-lg font-bold leading-tight">{live?.visits ?? 0}</div><div className="text-[11px] text-white/60">visitas</div></div>
+            <div className="rounded-lg bg-white/10 py-1.5"><div className="text-lg font-bold leading-tight">{live?.views ?? 0}</div><div className="text-[11px] text-white/60">páginas</div></div>
+            <div className="rounded-lg bg-emerald-400/20 py-1.5 text-emerald-300"><div className="text-lg font-bold leading-tight">{live?.leads ?? 0}</div><div className="text-[11px]">con datos</div></div>
+          </div>
+          <div>
+            <div className="mb-1 text-xs text-white/60">Páginas vistas por minuto</div>
+            <div className="flex h-10 items-end gap-px">{bars.map((b) => <div key={b.k} title={`${b.k.slice(11)} UTC · ${b.n}`} className="flex-1 rounded-t-sm bg-sky-300/80" style={{ height: `${Math.max(b.n ? 12 : 3, (b.n / maxBar) * 100)}%` }} />)}</div>
+          </div>
+          <div>
+            <div className="mb-1 text-xs text-white/60">Ciudades</div>
+            {live?.cities.length ? <ul className="space-y-0.5">{live.cities.slice(0, 5).map((c) => <li key={c.key} className="flex justify-between gap-2"><span className="truncate">{flag(c.key.split(', ').pop() ?? null)} {c.key.split(', ')[0]}</span><b>{c.count}</b></li>)}</ul> : <p className="text-xs text-white/40">Aún nadie.</p>}
+          </div>
+          <div>
+            <div className="mb-1 text-xs text-white/60">Páginas</div>
+            {live?.paths.length ? <ul className="space-y-0.5">{live.paths.slice(0, 5).map((c) => <li key={c.key} className="flex justify-between gap-2"><span className="truncate">{c.key}</span><b>{c.count}</b></li>)}</ul> : <p className="text-xs text-white/40">Aún nadie.</p>}
+          </div>
         </div>
       </div>
     </div>
@@ -170,15 +209,15 @@ function DailyBars({ rows }: { rows: Traffic['daily'] }) {
   if (!rows.length) return <p className="text-sm text-muted">Aún no hay visitas contadas. Empiezan a sumarse cuando se publique la versión nueva del sitio.</p>
   return (
     <div>
-      <div className="flex h-32 items-end gap-1">
+      <div className="flex h-24 items-end gap-1">
         {rows.map((r) => (
           <div key={r.day} className="flex h-full flex-1 flex-col justify-end" title={`${r.day}: ${qty(r.landings)} visitas · ${qty(r.views)} páginas vistas`}>
-            <div className="rounded-t bg-brand-soft" style={{ height: `${(r.views / max) * 100}%` }}><div className="w-full rounded-t bg-brand" style={{ height: `${r.views ? (r.landings / r.views) * 100 : 0}%` }} /></div>
+            <div className="rounded-t bg-brand-100" style={{ height: `${(r.views / max) * 100}%` }}><div className="w-full rounded-t bg-brand-600" style={{ height: `${r.views ? (r.landings / r.views) * 100 : 0}%` }} /></div>
           </div>
         ))}
       </div>
       <div className="mt-1 flex justify-between text-xs text-muted"><span>{rows[0]!.day}</span><span>{rows[rows.length - 1]!.day}</span></div>
-      <div className="mt-1 flex gap-4 text-xs text-muted"><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand" />Visitas</span><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand-soft" />Páginas vistas</span></div>
+      <div className="mt-1 flex gap-4 text-xs text-muted"><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand-600" />Visitas</span><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand-100" />Páginas vistas</span></div>
     </div>
   )
 }
@@ -191,7 +230,7 @@ function Bars({ items, labels }: { items: Count[]; labels?: Record<string, strin
       {items.map((i) => (
         <li key={i.key} className="text-sm">
           <div className="mb-1 flex justify-between gap-3"><span className="truncate">{typeof labels === 'function' ? labels(i.key) : (labels?.[i.key] ?? i.key)}</span><b className="tabular-nums">{qty(i.count)}</b></div>
-          <div className="h-1.5 rounded-full bg-brand-soft"><div className="h-full rounded-full bg-brand" style={{ width: `${(i.count / max) * 100}%` }} /></div>
+          <div className="h-1.5 rounded-full bg-brand-100"><div className="h-full rounded-full bg-brand-600" style={{ width: `${(i.count / max) * 100}%` }} /></div>
         </li>
       ))}
     </ul>
@@ -280,7 +319,7 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
             <div><b>Siguiente paso:</b> {advice(v).next}</div>
           </div>
           {v.topic && <div className="text-muted">Negocio: <b>{v.topic}</b></div>}
-          {v.message && <div className="rounded-lg bg-brand-soft p-3"><div className="text-muted">Mensaje{v.service ? ` · ${v.service}` : ''}</div>{v.message}</div>}
+          {v.message && <div className="rounded-lg bg-brand-100 p-3"><div className="text-muted">Mensaje{v.service ? ` · ${v.service}` : ''}</div>{v.message}</div>}
           <div>
             <div className="mb-1.5 text-muted">Intereses</div>
             <div className="flex flex-wrap gap-1.5">
@@ -338,7 +377,7 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
           {!!v.chats?.length && (
             <div>
               <div className="mb-1.5 text-muted">Conversación con el asesor de IA</div>
-              <ul className="max-h-56 space-y-1.5 overflow-auto rounded-lg bg-brand-soft p-3">
+              <ul className="max-h-56 space-y-1.5 overflow-auto rounded-lg bg-brand-100 p-3">
                 {v.chats.map((c, i) => <li key={i}><b>{c.role === 'user' ? 'Visitante' : 'Asesor IA'}:</b> {c.content}</li>)}
               </ul>
             </div>
@@ -400,59 +439,71 @@ export default function WebLeads() {
   return (
     <div className="space-y-6">
       <PageHeader title="Visitas y prospectos web" subtitle="Quién visita artixco.tech, desde dónde, qué le interesa y a quién enviarle una propuesta. Solo se guarda con el consentimiento de la persona." actions={<Button icon={Download} variant="secondary" disabled={!rows.length} onClick={() => csv(rows)}>Exportar CSV</Button>} />
-      <div className="space-y-4">
+      <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-lg font-semibold">Panorama de visitas</h2><p className="text-sm text-muted">Todas las visitas al sitio, acepten o no las cookies. Solo contadores anónimos: sin cookies, sin IP y sin identificar a nadie.</p></div>
+          <div><h2 className="text-base font-semibold">Visitas al sitio</h2><p className="text-xs text-muted">Todas las visitas, acepten o no las cookies · conteo anónimo, sin IP ni identificadores.</p></div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-lg border border-line p-0.5 text-sm">
-              <button type="button" onClick={() => setMode('panel')} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${mode === 'panel' ? 'bg-brand text-white' : 'text-muted'}`}><Eye size={14} />Panel</button>
-              <button type="button" onClick={() => setMode('live')} className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 ${mode === 'live' ? 'bg-brand text-white' : 'text-muted'}`}><Radio size={14} />Mapa en vivo</button>
-            </div>
-            {mode === 'panel' && <FilterSelect value={days} onChange={setDays} options={[{ value: '7', label: 'Últimos 7 días' }, { value: '30', label: 'Últimos 30 días' }, { value: '90', label: 'Últimos 90 días' }]} />}
+            <Segmented value={mode} onChange={setMode} options={[{ value: 'panel', label: 'Resumen', icon: BarChart3 }, { value: 'live', label: 'En vivo', icon: Radio }]} />
+            {mode === 'panel' && <Segmented value={days} onChange={setDays} options={[{ value: '7', label: '7 d' }, { value: '30', label: '30 d' }, { value: '90', label: '90 d' }]} />}
           </div>
         </div>
-        {mode === 'live' && (<>{live.error && <ErrorBox error={live.error} />}<LivePanel live={live.data?.webLive ?? null} region={region} setRegion={setRegion} loading={live.loading && !live.data} /></>)}
-        {mode === 'panel' && (<>
-        {traffic.error && <ErrorBox error={traffic.error} />}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <KpiCard icon={Eye} label="Visitas al sitio" value={qty(tr?.landings ?? 0)} hint="Entradas al sitio" />
-          <KpiCard icon={Globe} label="Páginas vistas" value={qty(tr?.views ?? 0)} tone="info" hint={tr?.landings ? `${(tr.views / tr.landings).toFixed(1)} por visita` : undefined} />
-          <KpiCard icon={UserRoundCheck} label="Dejaron sus datos" value={qty(tr?.leads ?? 0)} tone="success" hint="Formularios, chat y propuestas" />
-          <KpiCard icon={MousePointerClick} label="Conversión" value={tr?.landings ? `${((tr.leads / tr.landings) * 100).toFixed(1)}%` : '—'} tone="warning" hint="Datos dejados ÷ visitas" />
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card title="Visitas por día"><DailyBars rows={tr?.daily ?? []} /></Card>
-          <Card title="Páginas más vistas"><Bars items={tr?.paths ?? []} /></Card>
-          <Card title="Por dónde entran"><Bars items={tr?.landingPaths ?? []} /></Card>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-4">
-          <Card title="De dónde vienen"><Bars items={tr?.sources ?? []} labels={SOURCE} /></Card>
-          <Card title="Países"><Bars items={tr?.countries ?? []} labels={(k) => `${flag(k)} ${countryName(k)}`} /></Card>
-          <Card title="Dispositivo"><Bars items={tr?.devices ?? []} labels={DEVICE} /></Card>
-          <Card title="Qué hacen"><Bars items={tr?.events ?? []} labels={eventLabel} /></Card>
-        </div>
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="lg:col-span-2"><Card title="Mapa de visitas por ciudad">
-            <div className="mb-2 flex items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5 text-sm text-muted"><MapPin size={14} />Cada círculo es una ciudad; más grande = más visitas</span><RegionSwitch region={region} setRegion={setRegion} /></div>
-            <WorldMap points={cityPoints} region={region} pulse={false} />
-          </Card></div>
-          <Card title="Ciudades"><Bars items={(cities.data?.webCities ?? []).slice(0, 12).map((c) => ({ key: `${c.city}${c.country ? `, ${c.country}` : ''}`, count: c.count }))} labels={(k) => { const [n, cc] = k.split(', '); return `${flag(cc ?? null)} ${n}` }} /></Card>
-        </div>
-        </>)}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard icon={Users} label="Visitantes con consentimiento" value={qty(st?.total ?? 0)} />
-        <KpiCard icon={UserRoundCheck} label="Con datos de contacto" value={qty(st?.leads ?? 0)} tone="success" hint="Pueden recibir propuesta" />
-        <KpiCard icon={Mail} label="Aceptan campañas" value={qty(st?.optIn ?? 0)} tone="info" hint="Único grupo al que se le envían campañas" />
-        <KpiCard icon={Flame} label="Interés alto (60+)" value={qty(st?.hot ?? 0)} tone="danger" hint="Visitas que más se acercan a comprar" />
-        <KpiCard icon={Globe} label="Países" value={qty(st?.countries.filter((c) => c.key !== '??').length ?? 0)} tone="warning" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-4">
-        <Card title="Cómo llegan"><Bars items={st?.sources ?? []} labels={SOURCE} /></Card>
-        <Card title="Países"><Bars items={st?.countries ?? []} labels={(k) => `${flag(k === '??' ? null : k)} ${k === '??' ? 'Desconocido' : countryName(k)}`} /></Card>
-        <Card title="Negocios que miran"><Bars items={st?.venues ?? []} labels={VENUE} /></Card>
-        <Card title="Módulos que tocan"><Bars items={st?.modules ?? []} labels={MODULE} /></Card>
-      </div>
+        {mode === 'live' ? (
+          <>{live.error && <ErrorBox error={live.error} />}<LivePanel live={live.data?.webLive ?? null} region={region} setRegion={setRegion} loading={live.loading && !live.data} /></>
+        ) : (
+          <>
+            {traffic.error && <ErrorBox error={traffic.error} />}
+            <StatStrip items={[
+              { label: 'Visitas', value: qty(tr?.landings ?? 0), hint: 'entradas al sitio' },
+              { label: 'Páginas vistas', value: qty(tr?.views ?? 0), hint: tr?.landings ? `${(tr.views / tr.landings).toFixed(1)} por visita` : undefined },
+              { label: 'Dejaron sus datos', value: qty(tr?.leads ?? 0), hint: 'formularios, chat y propuestas' },
+              { label: 'Conversión', value: tr?.landings ? `${((tr.leads / tr.landings) * 100).toFixed(1)}%` : '—', hint: 'datos ÷ visitas' },
+            ]} />
+            <div className="grid gap-3 lg:grid-cols-5">
+              <Card className="lg:col-span-3" title="Tendencia y detalle" bodyClassName="p-5 pt-3">
+                <DailyBars rows={tr?.daily ?? []} />
+                <div className="mt-5 border-t border-line pt-4">
+                  <TabbedBars tabs={[
+                    { key: 'paths', label: 'Páginas', items: tr?.paths ?? [] },
+                    { key: 'landing', label: 'Entradas', items: tr?.landingPaths ?? [] },
+                    { key: 'sources', label: 'Fuentes', items: tr?.sources ?? [], labels: SOURCE },
+                    { key: 'countries', label: 'Países', items: tr?.countries ?? [], labels: (k) => `${flag(k)} ${countryName(k)}` },
+                    { key: 'cities', label: 'Ciudades', items: (cities.data?.webCities ?? []).map((c) => ({ key: `${c.city}${c.country ? `, ${c.country}` : ''}`, count: c.count })), labels: (k) => { const [n, cc] = k.split(', '); return `${flag(cc ?? null)} ${n}` } },
+                    { key: 'devices', label: 'Dispositivo', items: tr?.devices ?? [], labels: DEVICE },
+                    { key: 'events', label: 'Acciones', items: tr?.events ?? [], labels: eventLabel },
+                  ]} />
+                </div>
+              </Card>
+              <Card className="lg:col-span-2" title="Mapa de ciudades" actions={<Segmented value={region} onChange={setRegion} options={REGIONS} />} bodyClassName="p-5 pt-3">
+                <WorldMap points={cityPoints} region={region} pulse={false} maxHeight={240} />
+                {(cities.data?.webCities ?? []).length ? (
+                  <ul className="mt-3 space-y-1 text-sm">
+                    {(cities.data?.webCities ?? []).slice(0, 5).map((c) => <li key={`${c.city}-${c.country}`} className="flex justify-between gap-2"><span className="truncate">{flag(c.country)} {c.city}</span><b className="tabular-nums">{qty(c.count)}</b></li>)}
+                  </ul>
+                ) : <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-muted"><MapPin size={12} />Aún no hay ciudades: aparecen con las primeras visitas.</p>}
+                <button type="button" onClick={() => setMode('live')} className="mt-3 block text-sm font-medium text-brand-700 hover:underline">Ver en vivo →</button>
+              </Card>
+            </div>
+          </>
+        )}
+      </section>
+      <section className="space-y-3">
+        <div><h2 className="text-base font-semibold">Prospectos</h2><p className="text-xs text-muted">Personas que aceptaron las cookies o dejaron sus datos.</p></div>
+        <StatStrip items={[
+          { label: 'Con consentimiento', value: qty(st?.total ?? 0) },
+          { label: 'Con datos de contacto', value: qty(st?.leads ?? 0), hint: 'pueden recibir propuesta' },
+          { label: 'Aceptan campañas', value: qty(st?.optIn ?? 0), hint: 'solo a ellos se les envían' },
+          { label: 'Interés alto (60+)', value: qty(st?.hot ?? 0), hint: 'más cerca de comprar' },
+          { label: 'Países', value: qty(st?.countries.filter((c) => c.key !== '??').length ?? 0) },
+        ]} />
+        <Card title="Qué les interesa" bodyClassName="p-5 pt-3">
+          <TabbedBars tabs={[
+            { key: 'venues', label: 'Negocios', items: st?.venues ?? [], labels: VENUE },
+            { key: 'modules', label: 'Módulos', items: st?.modules ?? [], labels: MODULE },
+            { key: 'countries', label: 'Países', items: st?.countries ?? [], labels: (k) => `${flag(k === '??' ? null : k)} ${k === '??' ? 'Desconocido' : countryName(k)}` },
+            { key: 'sources', label: 'Cómo llegan', items: st?.sources ?? [], labels: SOURCE },
+          ]} />
+        </Card>
+      </section>
       <Toolbar>
         <FilterSelect value={country} onChange={setCountry} icon={Globe} options={[{ value: '', label: 'Todos los países' }, ...(st?.countries ?? []).filter((c) => c.key !== '??').map((c) => ({ value: c.key, label: countryName(c.key) }))]} />
         <FilterSelect value={status} onChange={setStatus} options={[{ value: '', label: 'Todos los estados' }, ...Object.entries(STATUS).map(([k, [l]]) => ({ value: k, label: l }))]} />

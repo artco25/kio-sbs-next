@@ -18,7 +18,7 @@ const COLOR = { visit: '#7dd3fc', lead: '#4ade80', city: '#a5b4fc' } as const
 
 const countries = feature(world as unknown as Topology, (world as unknown as Topology).objects.countries!)
 
-export function WorldMap({ points, region = 'americas', pulse = true }: { points: MapPoint[]; region?: Region; pulse?: boolean }) {
+export function WorldMap({ points, region = 'americas', pulse = true, maxHeight }: { points: MapPoint[]; region?: Region; pulse?: boolean; maxHeight?: number }) {
   const { paths, project } = useMemo(() => {
     const proj =
       region === 'world'
@@ -32,7 +32,7 @@ export function WorldMap({ points, region = 'americas', pulse = true }: { points
   }, [region])
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-lg" role="img" aria-label="Mapa de visitas" style={{ background: '#15133b' }}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full rounded-lg" role="img" aria-label="Mapa de visitas" style={{ background: '#15133b', ...(maxHeight ? { maxHeight } : {}) }}>
       <g>
         {paths.map((p) => (
           <path key={p.key} d={p.d} fill="#27246a" stroke="#3b378f" strokeWidth={0.6} />
