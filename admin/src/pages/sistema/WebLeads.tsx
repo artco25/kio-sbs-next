@@ -1,4 +1,4 @@
-import { Download, Flame, Globe, Sparkles, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
+import { Download, Eye, Flame, Globe, MousePointerClick, Sparkles, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { KpiCard } from '../../components/charts'
 import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Field, FilterSelect, Modal, PageHeader, Select, Textarea, Toolbar, useFeedback, type Column, type Tone } from '../../components/ui'
@@ -28,6 +28,7 @@ type Visitor = {
 type PlanItem = { key: string; label: string; why: string; period: string; price: number | null; currency: string }
 type DraftItem = PlanItem & { on: boolean; amount: string }
 type Count = { key: string; count: number }
+type Traffic = { views: number; landings: number; leads: number; daily: { day: string; views: number; landings: number }[]; paths: Count[]; landingPaths: Count[]; countries: Count[]; sources: Count[]; devices: Count[]; events: Count[] }
 type Stats = { total: number; leads: number; optIn: number; hot: number; sources: Count[]; active7: number; countries: Count[]; modules: Count[]; venues: Count[] }
 
 const FIELDS = `id firstSeenAt lastSeenAt visits country region city lang timezone device referrer os browser screen entryPath sourceKind engagedSeconds maxScroll priceViews formStarts score utmSource utmMedium utmCampaign interests profile demo wa name company email phone message service leadAt optIn topic status notes`
@@ -42,6 +43,13 @@ const SCREEN: Record<string, string> = { sm: 'pantalla pequeña', md: 'pantalla 
 const PROFILE_LABEL: Record<string, string> = { negocio: 'Negocio', sedes: 'Sedes', personas: 'Personas', dolor: 'Lo que le duele', interes: 'Le interesa', urgencia: 'Urgencia', pais: 'País', recomendado: 'Recomendado' }
 const heat = (n: number): [string, Tone] => (n >= 60 ? ['Caliente', 'danger'] : n >= 30 ? ['Tibio', 'warning'] : ['Frío', 'neutral'])
 const minutes = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`)
+const DEVICE: Record<string, string> = { mobile: 'Celular', desktop: 'Computador' }
+const EVENT: Record<string, string> = {
+  wa: 'Clic en WhatsApp', demo: 'Abrió el demo', price_view: 'Vio planes o precios', form_start: 'Empezó un formulario',
+  chat_open: 'Abrió el asistente', chat_accept: 'Aceptó la política del chat', chat_msg: 'Escribió al asistente', chat_info: 'Usó el modo informativo', chat_form: 'Pidió dejar sus datos en el chat',
+  proposal_auto: 'Le salió el popup de propuesta', proposal_click: 'Pulsó «Quiero una propuesta»',
+}
+const eventLabel = (k: string) => EVENT[k] ?? (k.startsWith('lead:') ? `Dejó sus datos (${k.slice(5)})` : k.startsWith('module:') ? `Tocó módulo ${MODULE[k.slice(7)] ?? k.slice(7)}` : k.startsWith('venue:') ? `Eligió negocio ${VENUE[k.slice(6)] ?? k.slice(6)}` : k)
 const names = typeof Intl !== 'undefined' && 'DisplayNames' in Intl ? new Intl.DisplayNames(['es'], { type: 'region' }) : null
 const countryName = (c: string | null) => { if (!c) return 'Desconocido'; try { return names?.of(c) ?? c } catch { return c } }
 const flag = (c: string | null) => (c && /^[A-Z]{2}$/.test(c) ? String.fromCodePoint(...[...c].map((x) => 127397 + x.charCodeAt(0))) : '🌐')
@@ -84,6 +92,24 @@ function csv(rows: Visitor[]) {
   a.download = `prospectos-web-${new Date().toISOString().slice(0, 10)}.csv`
   a.click()
   URL.revokeObjectURL(a.href)
+}
+
+function DailyBars({ rows }: { rows: Traffic['daily'] }) {
+  const max = Math.max(1, ...rows.map((r) => r.views))
+  if (!rows.length) return <p className="text-sm text-muted">Aún no hay visitas contadas. Empiezan a sumarse cuando se publique la versión nueva del sitio.</p>
+  return (
+    <div>
+      <div className="flex h-32 items-end gap-1">
+        {rows.map((r) => (
+          <div key={r.day} className="flex h-full flex-1 flex-col justify-end" title={`${r.day}: ${qty(r.landings)} visitas · ${qty(r.views)} páginas vistas`}>
+            <div className="rounded-t bg-brand-soft" style={{ height: `${(r.views / max) * 100}%` }}><div className="w-full rounded-t bg-brand" style={{ height: `${r.views ? (r.landings / r.views) * 100 : 0}%` }} /></div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-1 flex justify-between text-xs text-muted"><span>{rows[0]!.day}</span><span>{rows[rows.length - 1]!.day}</span></div>
+      <div className="mt-1 flex gap-4 text-xs text-muted"><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand" />Visitas</span><span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand-soft" />Páginas vistas</span></div>
+    </div>
+  )
 }
 
 function Bars({ items, labels }: { items: Count[]; labels?: Record<string, string> | ((k: string) => string) }) {
@@ -267,9 +293,12 @@ export default function WebLeads() {
   const [status, setStatus] = useState('')
   const [contact, setContact] = useState('')
   const [view, setView] = useState('')
+  const [days, setDays] = useState('30')
   const [open, setOpen] = useState<string | null>(null)
   const stats = useGql<{ webStats: Stats }>(`{ webStats { total leads optIn hot sources { key count } active7 countries { key count } modules { key count } venues { key count } } }`)
   const list = useGql<{ webVisitors: Visitor[] }>(`query($c:String,$s:String,$o:Boolean,$p:Boolean,$m:Int,$r:String){ webVisitors(country:$c,status:$s,onlyContact:$o,onlyOptIn:$p,minScore:$m,sort:$r,limit:300){ ${FIELDS} } }`, { c: country || null, s: status || null, o: contact === 'yes' ? true : null, p: contact === 'optin' ? true : null, m: view === 'hot' ? 60 : view === 'warm' ? 30 : null, r: view ? 'score' : null })
+  const traffic = useGql<{ webTraffic: Traffic }>(`query($d:Int){ webTraffic(days:$d){ views landings leads daily { day views landings } paths { key count } landingPaths { key count } countries { key count } sources { key count } devices { key count } events { key count } } }`, { d: Number(days) })
+  const tr = traffic.data?.webTraffic
   const rows = list.data?.webVisitors ?? []
   const st = stats.data?.webStats
 
@@ -285,7 +314,31 @@ export default function WebLeads() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Prospectos web" subtitle="Quién visita artixco.tech, desde dónde, qué le interesa y a quién enviarle una propuesta. Solo se guarda con el consentimiento de la persona." actions={<Button icon={Download} variant="secondary" disabled={!rows.length} onClick={() => csv(rows)}>Exportar CSV</Button>} />
+      <PageHeader title="Visitas y prospectos web" subtitle="Quién visita artixco.tech, desde dónde, qué le interesa y a quién enviarle una propuesta. Solo se guarda con el consentimiento de la persona." actions={<Button icon={Download} variant="secondary" disabled={!rows.length} onClick={() => csv(rows)}>Exportar CSV</Button>} />
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="text-lg font-semibold">Panorama de visitas</h2><p className="text-sm text-muted">Todas las visitas al sitio, acepten o no las cookies. Solo contadores anónimos: sin cookies, sin IP y sin identificar a nadie.</p></div>
+          <FilterSelect value={days} onChange={setDays} options={[{ value: '7', label: 'Últimos 7 días' }, { value: '30', label: 'Últimos 30 días' }, { value: '90', label: 'Últimos 90 días' }]} />
+        </div>
+        {traffic.error && <ErrorBox error={traffic.error} />}
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <KpiCard icon={Eye} label="Visitas al sitio" value={qty(tr?.landings ?? 0)} hint="Entradas al sitio" />
+          <KpiCard icon={Globe} label="Páginas vistas" value={qty(tr?.views ?? 0)} tone="info" hint={tr?.landings ? `${(tr.views / tr.landings).toFixed(1)} por visita` : undefined} />
+          <KpiCard icon={UserRoundCheck} label="Dejaron sus datos" value={qty(tr?.leads ?? 0)} tone="success" hint="Formularios, chat y propuestas" />
+          <KpiCard icon={MousePointerClick} label="Conversión" value={tr?.landings ? `${((tr.leads / tr.landings) * 100).toFixed(1)}%` : '—'} tone="warning" hint="Datos dejados ÷ visitas" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card title="Visitas por día"><DailyBars rows={tr?.daily ?? []} /></Card>
+          <Card title="Páginas más vistas"><Bars items={tr?.paths ?? []} /></Card>
+          <Card title="Por dónde entran"><Bars items={tr?.landingPaths ?? []} /></Card>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-4">
+          <Card title="De dónde vienen"><Bars items={tr?.sources ?? []} labels={SOURCE} /></Card>
+          <Card title="Países"><Bars items={tr?.countries ?? []} labels={(k) => `${flag(k)} ${countryName(k)}`} /></Card>
+          <Card title="Dispositivo"><Bars items={tr?.devices ?? []} labels={DEVICE} /></Card>
+          <Card title="Qué hacen"><Bars items={tr?.events ?? []} labels={eventLabel} /></Card>
+        </div>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard icon={Users} label="Visitantes con consentimiento" value={qty(st?.total ?? 0)} />
         <KpiCard icon={UserRoundCheck} label="Con datos de contacto" value={qty(st?.leads ?? 0)} tone="success" hint="Pueden recibir propuesta" />
