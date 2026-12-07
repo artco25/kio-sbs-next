@@ -1,4 +1,4 @@
-import { Download, Flame, Globe, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
+import { Download, Flame, Globe, Sparkles, Mail, MessageCircle, Trash2, UserRoundCheck, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { KpiCard } from '../../components/charts'
 import { Badge, Button, Card, DataTable, EmptyState, ErrorBox, Field, FilterSelect, Modal, PageHeader, Select, Textarea, Toolbar, useFeedback, type Column, type Tone } from '../../components/ui'
@@ -18,17 +18,19 @@ type Visitor = {
   referrer: string | null; utmSource: string | null; utmMedium: string | null; utmCampaign: string | null
   os: string | null; browser: string | null; screen: string | null; entryPath: string | null; sourceKind: string | null
   engagedSeconds: number; maxScroll: number; priceViews: number; formStarts: number; score: number
-  interests: Interests | null; demo: number; wa: number
+  interests: Interests | null; profile: Record<string, string> | null; demo: number; wa: number
   name: string | null; company: string | null; email: string | null; phone: string | null; message: string | null; service: string | null; leadAt: string | null
   optIn: boolean; topic: string | null
   status: string; notes: string | null
   events?: { at: string; type: string; key: string | null; path: string | null }[]
   chats?: { at: string; role: string; content: string }[]
 }
+type PlanItem = { key: string; label: string; why: string; period: string; price: number | null; currency: string }
+type DraftItem = PlanItem & { on: boolean; amount: string }
 type Count = { key: string; count: number }
 type Stats = { total: number; leads: number; optIn: number; hot: number; sources: Count[]; active7: number; countries: Count[]; modules: Count[]; venues: Count[] }
 
-const FIELDS = `id firstSeenAt lastSeenAt visits country region city lang timezone device referrer os browser screen entryPath sourceKind engagedSeconds maxScroll priceViews formStarts score utmSource utmMedium utmCampaign interests demo wa name company email phone message service leadAt optIn topic status notes`
+const FIELDS = `id firstSeenAt lastSeenAt visits country region city lang timezone device referrer os browser screen entryPath sourceKind engagedSeconds maxScroll priceViews formStarts score utmSource utmMedium utmCampaign interests profile demo wa name company email phone message service leadAt optIn topic status notes`
 const MODULE: Record<string, string> = { kio: 'KIO SBS', sedna: 'Sedna', auto: 'Automatización', integ: 'Integraciones', shop: 'E-commerce', data: 'Datos e IA', custom: 'A la medida' }
 const VENUE: Record<string, string> = { bodega: 'Bodega y WMS', tienda: 'Tienda e inventario', salon: 'Salón de belleza', restaurante: 'Restaurante', ferreteria: 'Ferretería', veterinaria: 'Clínica veterinaria', comida: 'Puesto de comida' }
 const STATUS: Record<string, [string, Tone]> = {
@@ -37,6 +39,7 @@ const STATUS: Record<string, [string, Tone]> = {
 const SOURCE: Record<string, string> = { direct: 'Directo', search: 'Buscadores', social: 'Redes sociales', email: 'Correo', campaign: 'Campañas', referral: 'Otro sitio' }
 const SCREEN: Record<string, string> = { sm: 'pantalla pequeña', md: 'pantalla mediana', lg: 'pantalla grande' }
 /** Temperatura del interés: ≥60 caliente, 30-59 tibio. */
+const PROFILE_LABEL: Record<string, string> = { negocio: 'Negocio', sedes: 'Sedes', personas: 'Personas', dolor: 'Lo que le duele', interes: 'Le interesa', urgencia: 'Urgencia', pais: 'País', recomendado: 'Recomendado' }
 const heat = (n: number): [string, Tone] => (n >= 60 ? ['Caliente', 'danger'] : n >= 30 ? ['Tibio', 'warning'] : ['Frío', 'neutral'])
 const minutes = (s: number) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`)
 const names = typeof Intl !== 'undefined' && 'DisplayNames' in Intl ? new Intl.DisplayNames(['es'], { type: 'region' }) : null
@@ -45,15 +48,16 @@ const flag = (c: string | null) => (c && /^[A-Z]{2}$/.test(c) ? String.fromCodeP
 
 const topOf = (r?: Record<string, number>) => Object.entries(r ?? {}).sort((a, b) => b[1] - a[1])
 const interestLabels = (v: Visitor) => [
-  ...topOf(v.interests?.venues).map(([k]) => VENUE[k] ?? k),
-  ...topOf(v.interests?.modules).map(([k]) => MODULE[k] ?? k),
+  ...topOf(v.interests?.venues).filter(([k]) => VENUE[k]).map(([k]) => VENUE[k]!),
+  ...topOf(v.interests?.modules).filter(([k]) => MODULE[k]).map(([k]) => MODULE[k]!),
 ]
 
 /** Qué solución ofrecerle y cuál es el siguiente paso, según lo que hizo (solo señales de uso del sitio). */
 function advice(v: Visitor) {
-  const venue = topOf(v.interests?.venues)[0]?.[0]
-  const mod = topOf(v.interests?.modules)[0]?.[0]
-  const solution = venue ? `KIO SBS para ${(VENUE[venue] ?? venue).toLowerCase()}` : mod ? (MODULE[mod] ?? mod) : 'Aún sin señal clara: preguntar a qué se dedica su negocio'
+  const venue = topOf(v.interests?.venues).find(([k]) => VENUE[k])?.[0]
+  const mod = topOf(v.interests?.modules).find(([k]) => MODULE[k])?.[0]
+  const said = v.profile?.recomendado || v.profile?.interes
+  const solution = said ? said : venue ? `KIO SBS para ${(VENUE[venue] ?? venue).toLowerCase()}` : mod ? (MODULE[mod] ?? mod) : 'Aún sin señal clara: preguntar a qué se dedica su negocio'
   const hasContact = !!(v.email || v.phone)
   const next = v.score >= 60
     ? hasContact ? 'Escribirle hoy con una propuesta concreta.' : 'Muy interesado pero anónimo: el asesor de IA o el popup pueden pedirle sus datos.'
@@ -105,6 +109,36 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
   const [notes, setNotes] = useState<string | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const text = msg ?? (v ? proposalText(v) : '')
+  const [subject, setSubject] = useState('Propuesta ARTIX')
+  const [waText, setWaText] = useState<string | null>(null)
+  const [plan, setPlan] = useState<{ summary: string; items: DraftItem[] } | null>(null)
+  const [aiBusy, setAiBusy] = useState<'plan' | 'draft' | null>(null)
+  const [priceNote, setPriceNote] = useState('')
+  const [remember, setRemember] = useState(true)
+  const digits = (x: string) => x.replace(/\D/g, '')
+
+  async function startPlan() {
+    if (!id) return
+    setAiBusy('plan')
+    try {
+      const r = await gql<{ planWebProposal: { summary: string; items: PlanItem[] } }>(`mutation($id:ID!){ planWebProposal(id:$id){ summary items { key label why period price currency } } }`, { id })
+      setPlan({ summary: r.planWebProposal.summary, items: r.planWebProposal.items.map((i) => ({ ...i, on: true, amount: i.price ? String(Math.round(i.price)) : '' })) })
+    } catch (e) { toast((e as Error).message, 'error') } finally { setAiBusy(null) }
+  }
+  async function draftWithAi() {
+    if (!id || !plan) return
+    const chosen = plan.items.filter((i) => i.on && Number(digits(i.amount)) > 0)
+    if (!chosen.length) { toast('Pon el precio de al menos un ítem', 'error'); return }
+    setAiBusy('draft')
+    try {
+      const r = await gql<{ generateWebProposal: { subject: string; body: string; whatsapp: string } }>(
+        `mutation($id:ID!,$items:[ProposalItemInput!]!,$n:String,$r:Boolean){ generateWebProposal(id:$id,items:$items,note:$n,remember:$r){ subject body whatsapp } }`,
+        { id, items: chosen.map((i) => ({ key: i.key, price: Number(digits(i.amount)), currency: i.currency, period: i.period, why: i.why })), n: priceNote || null, r: remember })
+      setMsg(r.generateWebProposal.body); setSubject(r.generateWebProposal.subject); setWaText(r.generateWebProposal.whatsapp)
+      toast('Propuesta redactada: revísala y envíala')
+    } catch (e) { toast((e as Error).message, 'error') } finally { setAiBusy(null) }
+  }
+  const setItem = (key: string, patch: Partial<DraftItem>) => setPlan((p) => (p ? { ...p, items: p.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) } : p))
 
   async function save(patch: { status?: string; notes?: string }) {
     try {
@@ -114,10 +148,10 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
   }
   async function markSent(kind: 'wa' | 'mail') {
     if (!v) return
-    if (kind === 'wa' && v.phone) window.open(`https://wa.me/${v.phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')
+    if (kind === 'wa' && v.phone) window.open(`https://wa.me/${v.phone.replace(/\D/g, '')}?text=${encodeURIComponent(waText ?? text)}`, '_blank', 'noopener')
     if (kind === 'mail' && v.email) {
       try {
-        await gql(`mutation($id:ID!,$b:String!){ sendWebProposal(id:$id,subject:"Propuesta ARTIX",body:$b) }`, { id, b: text })
+        await gql(`mutation($id:ID!,$b:String!,$s:String){ sendWebProposal(id:$id,subject:$s,body:$b) }`, { id, b: text, s: subject })
         toast('Propuesta enviada por correo'); onChanged(); void reload()
       } catch (e) { toast((e as Error).message, 'error') }
       return
@@ -144,6 +178,7 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
           <div className="rounded-lg border border-line p-3">
             <div className="mb-1 flex flex-wrap items-center gap-2"><span className="text-muted">Interés</span><Badge tone={heat(v.score)[1]}>{heat(v.score)[0]} · {v.score}/100</Badge></div>
             <div className="text-muted">Comportamiento: {minutes(v.engagedSeconds)} activo · lee hasta {v.maxScroll}% · vio planes/precios {v.priceViews} {v.priceViews === 1 ? 'vez' : 'veces'} · empezó formularios {v.formStarts} {v.formStarts === 1 ? 'vez' : 'veces'}</div>
+            {!!Object.keys(v.profile ?? {}).length && <div className="mt-1.5"><b>Lo que dijo al asistente:</b> {Object.entries(v.profile ?? {}).map(([k, x]) => `${PROFILE_LABEL[k] ?? k}: ${x}`).join(' · ')}</div>}
             <div className="mt-1.5"><b>Solución a ofrecer:</b> {advice(v).solution}</div>
             <div><b>Siguiente paso:</b> {advice(v).next}</div>
           </div>
@@ -162,6 +197,36 @@ function Detail({ id, onClose, onChanged, canManage }: { id: string | null; onCl
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Estado"><Select value={status ?? v.status} onChange={(e) => { setStatus(e.target.value); void save({ status: e.target.value }) }}>{Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
                 <Field label="Notas internas"><Textarea rows={2} value={notes ?? v.notes ?? ''} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== null && void save({ notes })} /></Field>
+              </div>
+              <div className="rounded-lg border border-line p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div><b>Propuesta con IA</b><div className="text-muted">La IA entiende el caso y redacta; tú solo pones los precios (se recuerdan para la próxima).</div></div>
+                  <Button icon={Sparkles} variant="secondary" disabled={aiBusy !== null} onClick={() => void startPlan()}>{aiBusy === 'plan' ? 'Analizando…' : plan ? 'Volver a analizar' : 'Armar con IA'}</Button>
+                </div>
+                {plan && (
+                  <div className="mt-3 space-y-3">
+                    <p className="text-muted">{plan.summary}</p>
+                    <ul className="space-y-2">
+                      {plan.items.map((i) => (
+                        <li key={i.key} className={`rounded-md border border-line p-2.5 ${i.on ? '' : 'opacity-50'}`}>
+                          <label className="flex items-start gap-2"><input type="checkbox" checked={i.on} onChange={(e) => setItem(i.key, { on: e.target.checked })} className="mt-1" /><span><b>{i.label}</b><span className="block text-muted">{i.why}</span></span></label>
+                          {i.on && (
+                            <div className="mt-2 grid grid-cols-[1fr_auto_auto] gap-2">
+                              <input className="rounded-md border border-line bg-surface px-2.5 py-1.5" inputMode="numeric" placeholder="Precio (ej. 450000)" value={i.amount} onChange={(e) => setItem(i.key, { amount: digits(e.target.value) })} />
+                              <select className="rounded-md border border-line bg-surface px-2 py-1.5" value={i.currency} onChange={(e) => setItem(i.key, { currency: e.target.value })}><option>COP</option><option>USD</option><option>MXN</option></select>
+                              <select className="rounded-md border border-line bg-surface px-2 py-1.5" value={i.period} onChange={(e) => setItem(i.key, { period: e.target.value })}><option value="unico">Pago único</option><option value="mensual">Mensual</option><option value="anual">Anual</option></select>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    <Field label="Nota bajo la tabla de precios (opcional)" hint="Ej.: condiciones de pago, si incluye o no impuestos, vigencia. La IA no las inventa.">
+                      <Textarea rows={2} value={priceNote} onChange={(e) => setPriceNote(e.target.value)} />
+                    </Field>
+                    <label className="flex items-center gap-2 text-muted"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /> Recordar estos precios para próximas propuestas</label>
+                    <Button icon={Sparkles} disabled={aiBusy !== null} onClick={() => void draftWithAi()}>{aiBusy === 'draft' ? 'Redactando…' : 'Redactar propuesta'}</Button>
+                  </div>
+                )}
               </div>
               <Field label="Propuesta (editable)" hint="Se arma con lo que miró la persona. Al enviarla el estado pasa a «Propuesta enviada».">
                 <Textarea rows={6} value={text} onChange={(e) => setMsg(e.target.value)} />
