@@ -152,7 +152,7 @@ export default function Products() {
     { key: 'name', label: 'Nombre', required: true, full: true, placeholder: 'Ej. Aceite de girasol 1 L' },
     { key: 'sku', label: 'Referencia (SKU)' },
     { key: 'barcode', label: 'Código de barras' },
-    { key: 'category_id', label: 'Categoría', type: 'select', options: cats.map((c) => ({ value: c.id, label: c.name ?? 'Sin nombre' })) },
+    { key: 'category_id', label: 'Categoría', type: 'select', options: [{ value: '', label: cats.length ? 'Sin categoría' : 'No hay categorías: créalas en Inventario → Categorías' }, ...cats.map((c) => ({ value: c.id, label: c.name ?? 'Sin nombre' }))], hint: 'Se administran en Inventario → Categorías.' },
     { key: 'unit', label: 'Unidad de medida', type: 'select', required: true, options: UNIT_OPTIONS, defaultValue: 'unidad' },
     { key: 'price', label: 'Precio de venta (sin IVA)', type: 'money', required: true },
     { key: 'cost', label: 'Costo', type: 'money' },
